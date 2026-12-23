@@ -19,10 +19,14 @@ jobs:
         run: npm run eslint
       - name: Build
         run: npm run build
+      - name: Smoke-test production server
+        run: |
+          npm run start-prod &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:5001/ | grep -q '<title>Pokemon</title>'
       - name: Test
         run: npm test
-      - name: Inspect lockfile changes
-        run: git diff -- package-lock.json
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
       - name: End-to-end tests
