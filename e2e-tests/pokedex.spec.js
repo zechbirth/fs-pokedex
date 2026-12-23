@@ -6,4 +6,9 @@ test.describe('Pokedex', () => {
     await expect(page.getByText('ivysaur', { exact: true })).toBeVisible()
     await expect(page.getByText('Pokémon and Pokémon character names are trademarks of Nintendo.')).toBeVisible()
   })
+  test('a Pokemon page can be opened from the front page', async ({ page }) => {
+    await page.goto('/')
+    await page.getByText('ivysaur', { exact: true }).click()
+    await expect(page.getByText('chlorophyll', { exact: true })).toBeVisible()
+  })
 })
