@@ -2,6 +2,10 @@
 
 This repository is used for the CI/CD module of the Full Stack Open course
 
+## Deployed application
+
+[Pokedex on Render](https://fs-pokedex-3ttu.onrender.com/)
+
 ## Commands
 
 Start by running `npm install` inside the project folder
