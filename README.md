@@ -6,6 +6,10 @@ This repository is used for the CI/CD module of the Full Stack Open course
 
 [Pokedex on Render](https://fs-pokedex-3ttu.onrender.com/)
 
+## Continuous integration and releases
+
+Pull requests to `main` run lint, build, unit tests, E2E tests and a production smoke test. After successful checks, pushes to `main` trigger a Render deployment and semantic patch tagging. A commit containing `#skip` suppresses deployment and tagging without skipping the CI checks.
+
 ## Commands
 
 Start by running `npm install` inside the project folder
