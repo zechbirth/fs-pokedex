@@ -10,6 +10,12 @@ This repository is used for the CI/CD module of the Full Stack Open course
 
 Pull requests to `main` run lint, build, unit tests, E2E tests and a production smoke test. After successful checks, pushes to `main` trigger a Render deployment and semantic patch tagging. A commit containing `#skip` suppresses deployment and tagging without skipping the CI checks.
 
+## Separate CI/CD project
+
+[Authz Review Kit – isolated CI/CD course project](https://github.com/zechbirth/authz-review-kit-ci). The Python CLI is linted, tested, packaged, and released automatically through GitHub Releases.
+
+The deployment pipeline also verifies the deployed commit and health endpoint before tagging; it sends Discord notifications for successful deployments and failures. A separate scheduled health-check workflow runs daily and can be triggered manually, including a simulated failure that leaves production unchanged.
+
 ## Commands
 
 Start by running `npm install` inside the project folder
