@@ -21,3 +21,9 @@ jobs:
         run: npm run build
       - name: Test
         run: npm test
+      - name: Inspect lockfile changes
+        run: git diff -- package-lock.json
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: End-to-end tests
+        run: npm run test:e2e
