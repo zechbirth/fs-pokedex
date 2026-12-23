@@ -2,8 +2,7 @@ name: Deployment pipeline
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
     branches: [main]
     types: [opened, synchronize]
@@ -11,18 +10,34 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  simple_deployment_pipeline:
+  lint_and_unit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Install dependencies
-        run: npm install
+          cache: npm
+      - run: npm ci
       - name: Check style
         run: npm run eslint
+      - name: Unit tests
+        run: npm test
+
+  build_and_e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
       - name: Build
         run: npm run build
       - name: Smoke-test production server
@@ -31,23 +46,55 @@ jobs:
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:5001/ | grep -q '<title>Pokemon</title>'
-      - name: Test
-        run: npm test
+          test "$(curl --fail --silent --show-error http://127.0.0.1:5001/health)" = "ok"
       - name: Install Chromium for Playwright
         timeout-minutes: 5
         run: npx playwright install chromium
       - name: End-to-end tests
         run: npm run test:e2e
-      - name: Deploy to Render
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(join(github.event.commits.*.message, ' '), '#skip') }}
+
+  simple_deployment_pipeline:
+    needs: [lint_and_unit, build_and_e2e]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce every required CI check
+        env:
+          LINT_AND_UNIT: ${{ needs.lint_and_unit.result }}
+          BUILD_AND_E2E: ${{ needs.build_and_e2e.result }}
+        run: |
+          test "$LINT_AND_UNIT" = "success"
+          test "$BUILD_AND_E2E" = "success"
+
+  deploy:
+    needs: simple_deployment_pipeline
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(join(github.event.commits.*.message, ' '), '#skip') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Deploy tested revision to Render
         env:
           RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
         run: |
           test -n "$RENDER_DEPLOY_HOOK"
-          curl --fail --silent --show-error --request POST "$RENDER_DEPLOY_HOOK"
+          curl --fail --silent --show-error --request POST "${RENDER_DEPLOY_HOOK}&ref=${GITHUB_SHA}"
+      - name: Confirm the deployed revision and health
+        run: |
+          for attempt in $(seq 1 36); do
+            revision=$(curl --fail --silent --show-error --max-time 20 https://fs-pokedex-3ttu.onrender.com/revision || true)
+            if [ "$revision" = "$GITHUB_SHA" ]; then
+              test "$(curl --fail --silent --show-error --max-time 20 https://fs-pokedex-3ttu.onrender.com/health)" = "ok"
+              echo "Production is healthy and serving $GITHUB_SHA"
+              exit 0
+            fi
+            echo "Waiting for production to serve the tested revision ($attempt/36)"
+            sleep 10
+          done
+          echo "Deployment did not become healthy at the expected revision"
+          exit 1
 
   tag_release:
-    needs: [simple_deployment_pipeline]
+    needs: deploy
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(join(github.event.commits.*.message, ' '), '#skip') }}
     runs-on: ubuntu-latest
     permissions:
@@ -63,3 +110,42 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEFAULT_BUMP: patch
           WITH_V: true
+
+  notify_success:
+    needs: deploy
+    if: ${{ needs.deploy.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify successful production deployment
+        uses: sarisia/actions-status-discord@6503b7955d5dbd166d3800b17ebdb5e0cb965443 # v1.17.1
+        with:
+          webhook: ${{ secrets.DISCORD_WEBHOOK }}
+          ack_no_webhook: true
+          nofail: false
+          status: Success
+          nodetail: true
+          title: Pokédex deployed successfully
+          description: "A new validated version of zechbirth/fs-pokedex is live."
+          url: https://fs-pokedex-3ttu.onrender.com/
+
+  notify_failure:
+    needs: [lint_and_unit, build_and_e2e, simple_deployment_pipeline, deploy, tag_release]
+    if: ${{ always() && contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify pipeline failure
+        uses: sarisia/actions-status-discord@6503b7955d5dbd166d3800b17ebdb5e0cb965443 # v1.17.1
+        with:
+          webhook: ${{ secrets.DISCORD_WEBHOOK }}
+          ack_no_webhook: true
+          nofail: false
+          status: Failure
+          title: Pokédex CI/CD pipeline failed
+          description: |
+            Commit: ${{ github.event.pull_request.head.sha || github.sha }}
+            Ref: ${{ github.ref }}
+            Lint/unit: ${{ needs.lint_and_unit.result }}
+            Build/E2E: ${{ needs.build_and_e2e.result }}
+            Deploy: ${{ needs.deploy.result }}
+            See the run logs for the exact failing step.
+          url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
