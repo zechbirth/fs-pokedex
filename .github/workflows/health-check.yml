@@ -1,0 +1,33 @@
+name: Periodic health check
+
+on:
+  workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: Check a deliberately unavailable endpoint to test failure detection
+        type: boolean
+        required: false
+        default: false
+  schedule:
+    - cron: '17 12 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  health_check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify public health endpoint
+        env:
+          SIMULATE_FAILURE: ${{ inputs.simulate_failure }}
+        run: |
+          endpoint=https://fs-pokedex-3ttu.onrender.com/health
+          if [ "$SIMULATE_FAILURE" = "true" ]; then
+            endpoint=https://fs-pokedex-3ttu.onrender.com/health-unavailable-for-test
+            echo "Testing failure detection without interrupting production."
+          fi
+          body=$(curl --fail --silent --show-error --max-time 100 --retry 1 --retry-delay 5 "$endpoint")
+          test "$body" = "ok"
+          echo "The service is healthy."

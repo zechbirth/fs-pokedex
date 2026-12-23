@@ -14,6 +14,10 @@ app.get('/health', (req, res) => {
   res.status(200).send('ok')
 })
 
+app.get('/revision', (req, res) => {
+  res.send(process.env.RENDER_GIT_COMMIT || 'local')
+})
+
 const start = async () => {
   await app.listen(PORT)
   console.log(`server started on port ${PORT}`)
