@@ -126,7 +126,7 @@ jobs:
           nodetail: true
           title: Pokédex deployed successfully
           description: "A new validated version of zechbirth/fs-pokedex is live."
-          url: https://fs-pokedex-3ttu.onrender.com/
+          url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
   notify_failure:
     needs: [lint_and_unit, build_and_e2e, simple_deployment_pipeline, deploy, tag_release]
